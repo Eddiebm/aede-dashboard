@@ -26,6 +26,8 @@ import {
   upsertBrand,
   toggleBrandActive,
   updateBrandSchedule,
+  updateBrandMakolaProductSlug,
+  clearBrandContentHints,
   getPostsByBrand,
   getAllPosts,
   insertPost,
@@ -175,6 +177,34 @@ export const appRouter = router({
           postDays: input.postDays,
         });
         return { success: true };
+      }),
+
+    /** Optional Makola link — brand still works with null slug / empty hints. */
+    linkMakola: ownerProcedure
+      .input(
+        z.object({
+          brandId: z.string().min(1),
+          makolaProductSlug: z.string().min(1).max(128).nullable(),
+        })
+      )
+      .mutation(async ({ input }) => {
+        const brand = await getBrandById(input.brandId);
+        if (!brand) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Brand not found." });
+        }
+        await updateBrandMakolaProductSlug(input.brandId, input.makolaProductSlug);
+        return { success: true as const };
+      }),
+
+    clearMakolaHints: ownerProcedure
+      .input(z.object({ brandId: z.string().min(1) }))
+      .mutation(async ({ input }) => {
+        const brand = await getBrandById(input.brandId);
+        if (!brand) {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Brand not found." });
+        }
+        await clearBrandContentHints(input.brandId);
+        return { success: true as const };
       }),
 
     listCredentialPlatforms: dashboardProcedure

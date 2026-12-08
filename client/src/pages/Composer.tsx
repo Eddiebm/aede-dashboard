@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { trpc } from "@/lib/trpc";
 import DashboardLayout from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,7 @@ import { format } from "date-fns";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import type { PublishLearningMeta } from "@shared/publishLearning";
 
 function minLimitForPlatforms(platforms: PlatformId[]): number {
   if (platforms.length === 0) return DEFAULT_TEXT_CHAR_LIMIT;
@@ -43,6 +44,9 @@ export default function Composer() {
   const [content, setContent] = useState("");
   const [selected, setSelected] = useState<PlatformId[]>([]);
   const [aiVariants, setAiVariants] = useState<string[] | null>(null);
+  /** False after the user edits the textarea; true after AI generate or picking a variant chip. */
+  const [aiPristine, setAiPristine] = useState(true);
+  const lastGenerateHintRef = useRef<string | undefined>(undefined);
   const [tab, setTab] = useState<"now" | "schedule">("now");
   const [scheduledDate, setScheduledDate] = useState<Date | undefined>(undefined);
   const [scheduledTime, setScheduledTime] = useState("12:00");
@@ -87,13 +91,11 @@ export default function Composer() {
 
   const generate = trpc.posts.generate.useMutation({
     onSuccess: d => {
-      if (Array.isArray(d.variants) && d.variants.length > 1) {
-        setAiVariants(d.variants);
-        setContent(d.variants[0]);
-      } else {
-        setAiVariants(null);
-        setContent(d.content);
-      }
+      const vars =
+        Array.isArray(d.variants) && d.variants.length > 0 ? d.variants : [d.content];
+      setAiVariants(vars);
+      setContent(d.content);
+      setAiPristine(true);
       toast.success("Content generated");
     },
     onError: e => toast.error(e.message),
@@ -142,6 +144,8 @@ export default function Composer() {
             onValueChange={v => {
               setBrandId(v);
               setSelected([]);
+              setAiVariants(null);
+              setAiPristine(true);
             }}
           >
             <SelectTrigger className="w-full max-w-md">
@@ -194,14 +198,15 @@ export default function Composer() {
                   variant="outline"
                   size="sm"
                   disabled={generate.isPending || !brandId}
-                  onClick={() =>
+                  onClick={() => {
+                    lastGenerateHintRef.current = content.trim() || undefined;
                     generate.mutate({
                       brandId,
                       hint: content.trim() || undefined,
-                        platforms: selected.length > 0 ? selected : undefined,
-                        variants: selected.length > 0 ? 2 : 1,
-                    })
-                  }
+                      platforms: selected.length > 0 ? selected : undefined,
+                      variants: selected.length > 0 ? 2 : 1,
+                    });
+                  }}
                 >
                   {generate.isPending ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -212,7 +217,10 @@ export default function Composer() {
               <Textarea
                 id="body"
                 value={content}
-                onChange={e => setContent(e.target.value)}
+                onChange={e => {
+                  setContent(e.target.value);
+                  setAiPristine(false);
+                }}
                 rows={8}
                 className={remaining < 0 ? "border-destructive" : ""}
               />
@@ -231,7 +239,10 @@ export default function Composer() {
                       <button
                         key={`${idx}-${v.slice(0, 12)}`}
                         type="button"
-                        onClick={() => setContent(v)}
+                        onClick={() => {
+                          setContent(v);
+                          setAiPristine(true);
+                        }}
                         className="border border-border rounded-lg px-3 py-2 text-left hover:bg-secondary/40 transition-colors"
                       >
                         <p className="text-xs text-muted-foreground uppercase tracking-widest">
@@ -259,9 +270,32 @@ export default function Composer() {
                     !content.trim() ||
                     remaining < 0
                   }
-                  onClick={() =>
-                    publish.mutate({ brandId, content: content.trim(), platforms: selected })
-                  }
+                  onClick={() => {
+                    const trimmed = content.trim();
+                    const learningMeta: PublishLearningMeta = (() => {
+                      if (
+                        aiPristine &&
+                        aiVariants &&
+                        aiVariants.length > 0
+                      ) {
+                        const idx = aiVariants.findIndex(x => x === trimmed);
+                        const hint = lastGenerateHintRef.current?.slice(0, 500);
+                        return {
+                          source: "ai_generate",
+                          variantIndex: idx >= 0 ? idx : undefined,
+                          variantCount: aiVariants.length,
+                          ...(hint ? { hintSnippet: hint } : {}),
+                        };
+                      }
+                      return { source: "manual" };
+                    })();
+                    publish.mutate({
+                      brandId,
+                      content: trimmed,
+                      platforms: selected,
+                      learningMeta,
+                    });
+                  }}
                 >
                   {publish.isPending ? (
                     <Loader2 className="h-4 w-4 animate-spin mr-2" />
@@ -412,6 +446,7 @@ export default function Composer() {
                   <TableRow>
                     <TableHead>Time</TableHead>
                     <TableHead>Platform</TableHead>
+                    <TableHead>Origin</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Link / error</TableHead>
                   </TableRow>
@@ -423,6 +458,13 @@ export default function Composer() {
                         {new Date(row.publishedAt).toLocaleString()}
                       </TableCell>
                       <TableCell className="capitalize">{row.platform}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {row.learningMeta?.source === "ai_generate"
+                          ? `AI${row.learningMeta.variantIndex != null ? ` v${row.learningMeta.variantIndex + 1}` : ""}${row.learningMeta.variantCount != null ? `/${row.learningMeta.variantCount}` : ""}`
+                          : row.learningMeta?.source === "manual"
+                            ? "Manual"
+                            : "—"}
+                      </TableCell>
                       <TableCell>
                         <Badge variant={row.status === "success" ? "default" : "destructive"}>
                           {row.status}

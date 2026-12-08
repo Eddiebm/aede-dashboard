@@ -51,6 +51,15 @@ export const SCHEDULER_BATCH_LIMIT = 25;
 export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_VIDEO_GENERATION_DURATION_SEC = 8;
 export const LEARNING_LOOKBACK_DAYS = 30;
+/** Background refresh of publish_log metrics (when AUTO_SYNC_ENGAGEMENT=1). */
+export const LEARNING_ENGAGEMENT_AUTO_SYNC_INTERVAL_MS = 30 * 60 * 1000;
+/** Logs per brand each automatic pass (rate-limit friendly). */
+export const LEARNING_ENGAGEMENT_AUTO_SYNC_PER_BRAND_LIMIT = 15;
+/** Pause between brands during automatic pass (ms). */
+export const LEARNING_ENGAGEMENT_AUTO_SYNC_BRAND_PAUSE_MS = 400;
+/** After a real publish, debounce engagement pull so new URLs exist on platforms. */
+export const LEARNING_ENGAGEMENT_POST_PUBLISH_DEBOUNCE_MS = 90_000;
+export const LEARNING_ENGAGEMENT_POST_PUBLISH_SYNC_LIMIT = 20;
 export const LEARNING_TOP_POSTS_PER_PLATFORM = 10;
 export const LEARNING_ENGAGEMENT_WEIGHTS = {
   likes: 1,

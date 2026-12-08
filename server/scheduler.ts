@@ -1,4 +1,4 @@
-import { SCHEDULER_POLL_INTERVAL_MS } from "@shared/constants";
+import { SCHEDULER_POLL_INTERVAL_MS, LEARNING_ENGAGEMENT_AUTO_SYNC_INTERVAL_MS } from "@shared/constants";
 import { ENV } from "./_core/env";
 import {
   getDueScheduledPosts,
@@ -7,6 +7,7 @@ import {
   getPlatformCredentialsForBrand,
 } from "./db";
 import { runPublishToPlatforms } from "./publishJob";
+import { runAutomaticEngagementSyncPass } from "./engagementSync";
 import type { PlatformId } from "@shared/constants";
 
 function credentialsMap(
@@ -20,9 +21,15 @@ function credentialsMap(
 }
 
 let interval: ReturnType<typeof setInterval> | null = null;
+let lastLearningEngagementSync = 0;
 
 export function startScheduler() {
   if (interval) return;
+  if (ENV.autoSyncEngagement) {
+    console.log(
+      "[Scheduler] Learning sync enabled (AUTO_SYNC_ENGAGEMENT) — periodic + post-publish engagement refresh"
+    );
+  }
   console.log("[Scheduler] Started polling for due scheduled posts");
   interval = setInterval(() => {
     tick().catch(e => {
@@ -62,6 +69,16 @@ async function tick() {
       const msg = e instanceof Error ? e.message : String(e);
       console.error("[Scheduler] Failed scheduled post", row.id, msg);
       await updateScheduledPostStatus(row.id, "failed", msg);
+    }
+  }
+
+  if (ENV.autoSyncEngagement) {
+    const now = Date.now();
+    if (now - lastLearningEngagementSync >= LEARNING_ENGAGEMENT_AUTO_SYNC_INTERVAL_MS) {
+      lastLearningEngagementSync = now;
+      void runAutomaticEngagementSyncPass().catch(e =>
+        console.error("[LearningSync] automatic pass failed", e instanceof Error ? e.message : e)
+      );
     }
   }
 }

@@ -1,6 +1,5 @@
 import { eq, desc, asc, count, and, gte, lte, sql, inArray, isNotNull } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
+import { drizzle } from "drizzle-orm/mysql2";
 import {
   InsertUser,
   users,
@@ -25,6 +24,7 @@ import {
   InsertMediaAsset,
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
+import type { PublishLearningMeta } from "@shared/publishLearning";
 import type { PlatformId } from "@shared/constants";
 import {
   SCHEDULER_BATCH_LIMIT,
@@ -39,8 +39,7 @@ let _db: ReturnType<typeof drizzle> | null = null;
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
-      const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-      _db = drizzle(pool);
+      _db = drizzle(process.env.DATABASE_URL);
     } catch (error) {
       console.warn("[Database] Failed to connect:", error);
       _db = null;
@@ -83,7 +82,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     }
     if (!values.lastSignedIn) values.lastSignedIn = new Date();
     if (Object.keys(updateSet).length === 0) updateSet.lastSignedIn = new Date();
-    await db.insert(users).values(values).onConflictDoUpdate({ target: users.openId, set: updateSet });
+    await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updateSet });
   } catch (error) {
     console.error("[Database] Failed to upsert user:", error);
     throw error;
@@ -128,6 +127,58 @@ export async function getBrandById(brandId: string) {
   return result[0];
 }
 
+export async function getBrandByMakolaProductSlug(productSlug: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const slug = productSlug.trim();
+  if (!slug) return undefined;
+  const result = await db
+    .select()
+    .from(brands)
+    .where(eq(brands.makolaProductSlug, slug))
+    .limit(1);
+  return result[0];
+}
+
+export async function updateBrandContentHints(brandId: string, contentHints: string) {
+  const db = await getDb();
+  if (!db) return;
+  await db
+    .update(brands)
+    .set({
+      contentHints,
+      contentHintsUpdatedAt: new Date(),
+    })
+    .where(eq(brands.brandId, brandId));
+}
+
+/** Link or unlink an AEDE brand to a Makola product slug (null clears the link). */
+export async function updateBrandMakolaProductSlug(
+  brandId: string,
+  makolaProductSlug: string | null
+) {
+  const db = await getDb();
+  if (!db) return;
+  await db
+    .update(brands)
+    .set({
+      makolaProductSlug: makolaProductSlug?.trim() || null,
+    })
+    .where(eq(brands.brandId, brandId));
+}
+
+export async function clearBrandContentHints(brandId: string) {
+  const db = await getDb();
+  if (!db) return;
+  await db
+    .update(brands)
+    .set({
+      contentHints: null,
+      contentHintsUpdatedAt: null,
+    })
+    .where(eq(brands.brandId, brandId));
+}
+
 export async function getBrandByIdScoped(brandId: string, clientId?: number | null) {
   const b = await getBrandById(brandId);
   if (!b) return undefined;
@@ -140,8 +191,7 @@ export async function getBrandByIdScoped(brandId: string, clientId?: number | nu
 export async function upsertBrand(brand: InsertBrand) {
   const db = await getDb();
   if (!db) return;
-  await db.insert(brands).values(brand).onConflictDoUpdate({
-    target: brands.brandId,
+  await db.insert(brands).values(brand).onDuplicateKeyUpdate({
     set: {
       name: brand.name,
       description: brand.description,
@@ -203,8 +253,7 @@ export async function upsertPlatformCredential(
   await db
     .insert(platformCredentials)
     .values({ brandId, platform, credentials })
-    .onConflictDoUpdate({
-      target: [platformCredentials.brandId, platformCredentials.platform],
+    .onDuplicateKeyUpdate({
       set: { credentials, updatedAt: new Date() },
     });
 }
@@ -278,6 +327,7 @@ export type EngagementScoredPostSignal = {
   content: string;
   publishedAt: Date;
   score: number;
+  learningMeta: PublishLearningMeta | null;
 };
 
 function engagementScore(row: {
@@ -329,6 +379,7 @@ export async function getTopEngagementSignalsForBrand(params: {
       likes: publishLog.likes,
       reposts: publishLog.reposts,
       clicks: publishLog.clicks,
+      learningMeta: publishLog.learningMeta,
     })
     .from(publishLog)
     .where(and(...(whereParts as any)))
@@ -344,6 +395,7 @@ export async function getTopEngagementSignalsForBrand(params: {
         content: String(r.content),
         publishedAt: r.publishedAt,
         score: engagementScore(r),
+        learningMeta: r.learningMeta ?? null,
       };
     })
     .filter((x): x is EngagementScoredPostSignal => x !== null);

@@ -17,6 +17,13 @@ export const ENV = {
   dashboardPasswordHash: process.env.DASHBOARD_PASSWORD_HASH ?? "",
   /** When true, publishers record success without calling external APIs */
   simulatePublish: process.env.SIMULATE_PUBLISH === "1" || process.env.SIMULATE_PUBLISH === "true",
+  /**
+   * When true, the scheduler periodically refreshes publish_log engagement (Twitter / Mastodon / Threads)
+   * and debounced sync runs after real publishes — keeps AI “pattern” prompts aligned with live metrics.
+   * Enable with AUTO_SYNC_ENGAGEMENT=1 (off by default to avoid surprise API usage).
+   */
+  autoSyncEngagement:
+    process.env.AUTO_SYNC_ENGAGEMENT === "1" || process.env.AUTO_SYNC_ENGAGEMENT === "true",
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? "",
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? "",
   stripePriceStarter: process.env.STRIPE_PRICE_STARTER_MONTHLY ?? "",
@@ -25,4 +32,9 @@ export const ENV = {
   ownerBillingEmail: process.env.OWNER_BILLING_EMAIL ?? "",
   videoGenerationApiUrl: process.env.VIDEO_GENERATION_API_URL ?? "",
   videoGenerationApiKey: process.env.VIDEO_GENERATION_API_KEY ?? "",
+  /**
+   * Shared secret for optional Makola → AEDE content-hints webhook.
+   * If unset, inbound route returns 503; AEDE generate/publish still work normally.
+   */
+  makolaInboundApiKey: process.env.MAKOLA_INBOUND_API_KEY ?? "",
 };

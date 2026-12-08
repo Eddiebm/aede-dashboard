@@ -7,6 +7,7 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { handleStripeWebhook } from "../stripeWebhook";
+import { handleMakolaContentHints } from "../makolaInbound";
 import { startScheduler } from "../scheduler";
 
 function isPortAvailable(port: number): Promise<boolean> {
@@ -63,6 +64,11 @@ async function startServer() {
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+  // Optional Makola → AEDE content hints (Bearer MAKOLA_INBOUND_API_KEY). No-op if unset.
+  app.post("/api/integrations/makola/hints", (req, res) => {
+    void handleMakolaContentHints(req, res);
+  });
   // tRPC API
   app.use(
     "/api/trpc",

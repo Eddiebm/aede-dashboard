@@ -67,6 +67,7 @@ export const approvalRouter = router({
         platforms,
         credentialsByPlatform: credMap,
         simulated: ENV.simulatePublish,
+        learningMeta: row.learningMeta ?? null,
       });
       await setApprovalStatus(row.id, "approved");
       return { success: true as const, postId: row.postId };

@@ -68,7 +68,7 @@ const adminUser: NonNullable<TrpcContext["user"]> = {
   openId: "owner-open-id",
   name: "Eddie",
   email: "eddie@coare.com",
-  loginMethod: "password",
+  loginMethod: "manus",
   role: "admin",
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -140,6 +140,7 @@ beforeEach(() => {
       content: "Read the full guide. Reply with your challenge!",
       publishedAt: new Date(),
       score: 10,
+      learningMeta: null,
     },
   ] as any);
   vi.mocked(invokeLLM).mockResolvedValue({
@@ -245,6 +246,7 @@ describe("Required AEDE router tests", () => {
       content: "Needs approval",
       platforms: ["twitter"],
       status: "pending",
+      learningMeta: null,
     } as any);
     const caller = appRouter.createCaller(makeCtx(adminUser));
     const result = await caller.approval.approve({ id: 17 });

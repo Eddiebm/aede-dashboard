@@ -107,12 +107,41 @@ Run engagement sync regularly (at least daily) with `posts.syncEngagement`:
 - supports Twitter/X, Mastodon, Threads
 - writes likes/reposts/clicks/impressions into `publish_log`
 
+**Automatic mode (optional):** set `AUTO_SYNC_ENGAGEMENT=1` on the server. Then the scheduler runs a **periodic** engagement refresh (default every 30 minutes, bounded logs per brand) and a **debounced** refresh ~90s after each real publish so new URLs can be read from the networks. Disable by unsetting the variable.
+
 After sync, `posts.generate` uses top engagement-weighted historical posts to bias:
 
 - length tendencies
 - tone tendencies
 - CTA keyword tendencies
 - platform-specific guidance (when platforms are provided)
+- when enough top posts are tagged as AI-generated in `publish_log.learningMeta`, the model gets an extra nudge to keep using multi-variant generation
+
+Composer sends `learningMeta` on publish (`manual` vs `ai_generate`, variant index, optional hint snippet). The same payload is stored on `approval_queue` if the brand requires approval, then copied to `publish_log` when the item is approved.
+
+Apply DB columns once (see `drizzle/0006_publish_learning_meta.sql`) if your database predates this change.
+
+### D2) Optional Makola bridge (both apps stay independent)
+
+Makola and AEDE do **not** require each other.
+
+**To leave them separate:** do nothing — leave env vars unset.
+
+**To connect them:**
+
+1. On AEDE, apply `drizzle/0007_makola_content_hints.sql`.
+2. Set `MAKOLA_INBOUND_API_KEY` on the AEDE server.
+3. Create/use a brand for Makola marketing and link it:
+   - `brands.linkMakola` with `makolaProductSlug` = Makola hero slug (usually `hvac-receptionist-agent`).
+4. On Makola (`growth-agent`), set:
+   - `AEDE_CONTENT_HINTS_URL=https://<aede-host>/api/integrations/makola/hints`
+   - `AEDE_WEBHOOK_SECRET=<same value as MAKOLA_INBOUND_API_KEY>`
+5. Weekly Makola learning posts a themes summary into that brand’s `contentHints`.
+6. AEDE `posts.generate` includes those hints when present; empty hints = normal generate.
+
+Unlink anytime: `brands.linkMakola` with `makolaProductSlug: null`, or unset the Makola env vars. Clear stored text with `brands.clearMakolaHints`.
+
+**Makola OS home:** on the Makola dashboard open `/dashboard/os`. Set `AEDE_DASHBOARD_URL` on Makola to show deep links into AEDE (Compose, Analytics, Videos, Review). Separate logins for now — each app still works alone.
 
 ### E) Video operations
 

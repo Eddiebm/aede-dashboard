@@ -1,6 +1,8 @@
 import type { PlatformId } from "@shared/constants";
+import type { PublishLearningMeta } from "@shared/publishLearning";
 import { insertPublishLog } from "./db";
 import { publishToPlatform, type PublishResult } from "./publishers";
+import { scheduleDebouncedEngagementSyncAfterPublish } from "./engagementSync";
 
 export type PlatformPublishOutcome = {
   platform: PlatformId;
@@ -18,8 +20,18 @@ export async function runPublishToPlatforms(input: {
   platforms: PlatformId[];
   credentialsByPlatform: Partial<Record<PlatformId, Record<string, string>>>;
   simulated?: boolean;
+  /** When set, stored on each publish_log row for learning / analytics. */
+  learningMeta?: PublishLearningMeta | null;
 }): Promise<PlatformPublishOutcome[]> {
-  const { postId, brandId, content, platforms, credentialsByPlatform, simulated } = input;
+  const {
+    postId,
+    brandId,
+    content,
+    platforms,
+    credentialsByPlatform,
+    simulated,
+    learningMeta,
+  } = input;
   const outcomes: PlatformPublishOutcome[] = [];
 
   for (const platform of platforms) {
@@ -36,6 +48,7 @@ export async function runPublishToPlatforms(input: {
         errorMessage: msg,
         simulated: simulated ?? false,
         publishedAt: new Date(),
+        learningMeta: learningMeta ?? null,
       });
       outcomes.push({
         platform,
@@ -61,9 +74,16 @@ export async function runPublishToPlatforms(input: {
       errorMessage: result.errorMessage,
       simulated: simulated ?? false,
       publishedAt: new Date(),
+      learningMeta: learningMeta ?? null,
     });
 
     outcomes.push({ platform, result });
+  }
+
+  const hadRealSuccess =
+    !simulated && outcomes.some(o => o.result.success);
+  if (hadRealSuccess) {
+    scheduleDebouncedEngagementSyncAfterPublish(brandId);
   }
 
   return outcomes;
